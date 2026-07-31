@@ -447,3 +447,4 @@ function animate() {
 
 moveCamera();
 renderer.setAnimationLoop(animate);
+
