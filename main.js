@@ -44,18 +44,28 @@ const POKEMON_LIST = [
 const loader = new GLTFLoader();
 const loadedModels = new Map();
 let currentActivePokemon = null;
+let welcomeModel = null;
 
-function normalizeAndCenter(model) {
+function normalizeAndCenter(model, targetScale = 4) {
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z);
 
-    const scale = 4 / maxDim;
+    const scale = targetScale / maxDim;
     model.scale.set(scale, scale, scale);
 
     const center = box.getCenter(new THREE.Vector3());
     model.position.sub(center.multiplyScalar(scale));
 }
+
+loader.load('welcome.glb', (gltf) => {
+    welcomeModel = gltf.scene;
+    normalizeAndCenter(welcomeModel, 48);
+
+    welcomeModel.rotation.y = Math.PI;
+    welcomeModel.position.set(0, 0, 0);
+    scene.add(welcomeModel);
+}, undefined, (err) => console.error('Error loading welcome.glb:', err));
 
 function setActivePokemon(pokemonName) {
     const pokemonData = POKEMON_LIST.find(p => p.name.toLowerCase() === pokemonName.toLowerCase());
@@ -75,7 +85,7 @@ function setActivePokemon(pokemonName) {
         pokemonData.file,
         (gltf) => {
             const model = gltf.scene;
-            normalizeAndCenter(model);
+            normalizeAndCenter(model, 4);
             scene.add(model);
 
             loadedModels.set(pokemonData.name, model);
@@ -92,10 +102,11 @@ function setActivePokemon(pokemonName) {
     );
 }
 
-setActivePokemon('Pikachu');
-
 const INITIAL_CAMERA_Z = 18;
+const INITIAL_CAMERA_Y = 20;
+
 camera.position.z = INITIAL_CAMERA_Z;
+camera.position.y = INITIAL_CAMERA_Y;
 
 let targetRotationY = 0;
 let targetRotationX = 0;
@@ -107,6 +118,7 @@ function moveCamera() {
     targetRotationX = t * -0.001;
 
     camera.position.z = INITIAL_CAMERA_Z + t * -0.01;
+    camera.position.y = INITIAL_CAMERA_Y + t * 0.005;
     camera.position.x = t * -0.0002;
     camera.rotation.y = t * -0.0002;
 }
@@ -125,6 +137,10 @@ function animate() {
     if (currentActivePokemon) {
         currentActivePokemon.rotation.y = targetRotationY + performance.now() * 0.0005;
         currentActivePokemon.rotation.x = targetRotationX;
+    }
+
+    if (welcomeModel) {
+        welcomeModel.rotation.y = Math.PI + performance.now() * 0.0003;
     }
 
     renderer.render(scene, camera);
