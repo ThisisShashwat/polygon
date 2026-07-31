@@ -20,32 +20,6 @@ const directionalLight = new THREE.DirectionalLight(0xffffff, 2);
 directionalLight.position.set(5, 10, 7.5);
 scene.add(directionalLight);
 
-let pikachu;
-const loader = new GLTFLoader();
-
-loader.load(
-    'pokemon/Pikachu.glb',
-    (gltf) => {
-        pikachu = gltf.scene;
-
-        pikachu.scale.set(1, 1, 1);
-        pikachu.position.set(0, 0, 0);
-
-        scene.add(pikachu);
-    },
-    (progress) => {
-        console.log(`Loading model: ${(progress.loaded / progress.total * 100).toFixed(1)}%`);
-    },
-    (error) => {
-        console.error('Error loading 3D model:', error);
-    }
-);
-
-const donut_geo = new THREE.TorusGeometry(10, 3, 16, 100);
-const donut_tex = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true });
-const donut = new THREE.Mesh(donut_geo, donut_tex);
-scene.add(donut);
-
 const starGeometry = new THREE.SphereGeometry(0.25, 24, 24);
 const starMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
@@ -61,16 +35,76 @@ function addStar() {
 
 Array(200).fill().forEach(addStar);
 
+const POKEMON_LIST = [
+    { name: 'Pikachu', file: 'pokemon/Pikachu.glb' },
+    { name: 'Bulbasaur', file: 'pokemon/Bulbasaur.glb' },
+    { name: 'Squirtle', file: 'pokemon/Squirtle.glb' }
+];
+
+const loader = new GLTFLoader();
+const loadedModels = new Map();
+let currentActivePokemon = null;
+
+function normalizeAndCenter(model) {
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+
+    const scale = 4 / maxDim;
+    model.scale.set(scale, scale, scale);
+
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.sub(center.multiplyScalar(scale));
+}
+
+function setActivePokemon(pokemonName) {
+    const pokemonData = POKEMON_LIST.find(p => p.name.toLowerCase() === pokemonName.toLowerCase());
+    if (!pokemonData) return;
+
+    if (currentActivePokemon) {
+        currentActivePokemon.visible = false;
+    }
+
+    if (loadedModels.has(pokemonData.name)) {
+        currentActivePokemon = loadedModels.get(pokemonData.name);
+        currentActivePokemon.visible = true;
+        return;
+    }
+
+    loader.load(
+        pokemonData.file,
+        (gltf) => {
+            const model = gltf.scene;
+            normalizeAndCenter(model);
+            scene.add(model);
+
+            loadedModels.set(pokemonData.name, model);
+            currentActivePokemon = model;
+        },
+        (progress) => {
+            if (progress.total > 0) {
+                console.log(`Loading ${pokemonData.name}: ${(progress.loaded / progress.total * 100).toFixed(1)}%`);
+            }
+        },
+        (error) => {
+            console.error(`Error loading ${pokemonData.name}:`, error);
+        }
+    );
+}
+
+setActivePokemon('Pikachu');
+
 const INITIAL_CAMERA_Z = 18;
 camera.position.z = INITIAL_CAMERA_Z;
+
+let targetRotationY = 0;
+let targetRotationX = 0;
 
 function moveCamera() {
     const t = document.body.getBoundingClientRect().top;
 
-    if (pikachu) {
-        pikachu.rotation.y = t * -0.002;
-        pikachu.rotation.x = t * -0.001;
-    }
+    targetRotationY = t * -0.002;
+    targetRotationX = t * -0.001;
 
     camera.position.z = INITIAL_CAMERA_Z + t * -0.01;
     camera.position.x = t * -0.0002;
@@ -88,11 +122,9 @@ window.addEventListener('resize', () => {
 });
 
 function animate() {
-    donut.rotation.x += 0.01;
-    donut.rotation.y += 0.01;
-
-    if (pikachu) {
-        pikachu.rotation.y += 0.005;
+    if (currentActivePokemon) {
+        currentActivePokemon.rotation.y = targetRotationY + performance.now() * 0.0005;
+        currentActivePokemon.rotation.x = targetRotationX;
     }
 
     renderer.render(scene, camera);
