@@ -1,18 +1,14 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(
-    75,
-    window.innerWidth / window.innerHeight,
-    0.1,
-    1000
-);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+scene.add(camera);
 
 const renderer = new THREE.WebGLRenderer({
-    canvas: document.querySelector('#bg'),
-    antialias: true
+    canvas: document.querySelector('#bg'), antialias: true
 });
 
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -25,7 +21,7 @@ directionalLight.position.set(5, 10, 7.5);
 scene.add(directionalLight);
 
 const starGeometry = new THREE.SphereGeometry(0.25, 24, 24);
-const starMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const starMaterial = new THREE.MeshBasicMaterial({color: 0xffffff});
 
 function addStar() {
     const star = new THREE.Mesh(starGeometry, starMaterial);
@@ -54,17 +50,36 @@ function normalizeAndCenter(model, targetSize) {
     model.scale.setScalar(scale);
 
     model.updateMatrixWorld(true);
+
     const scaledBox = new THREE.Box3().setFromObject(model);
     const center = scaledBox.getCenter(new THREE.Vector3());
+
     model.position.sub(center);
 }
 
 let welcomeModel = null;
+let welcomeOpacity = 1;
+let welcomeTargetOpacity = 1;
+const welcomeMaterials = new Map();
 
 loader.load('welcome.glb', (gltf) => {
     welcomeModel = gltf.scene;
-    normalizeAndCenter(welcomeModel, 48);
+    normalizeAndCenter(welcomeModel, 108);
     welcomeModel.rotation.y = Math.PI;
+
+    welcomeModel.traverse((child) => {
+        if (!child.isMesh) return;
+
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
+
+        materials.forEach((material) => {
+            if (!material || welcomeMaterials.has(material)) return;
+
+            welcomeMaterials.set(material, material.opacity);
+            material.transparent = true;
+        });
+    });
+
     scene.add(welcomeModel);
 }, undefined, (error) => {
     console.error('Error loading welcome.glb:', error);
@@ -73,13 +88,12 @@ loader.load('welcome.glb', (gltf) => {
 const capRig = new THREE.Group();
 let capModel = null;
 
-const capVisiblePosition = new THREE.Vector3();
-const capHiddenPosition = new THREE.Vector3();
-const capTargetPosition = new THREE.Vector3();
-
 const CAP_DISTANCE = 9;
-const CAP_RIGHT = -11.5;
-const CAP_UP = -0.5;
+const CAP_X = -11.5;
+const CAP_Y = -0.5;
+const CAP_HIDDEN_X = -35;
+
+let capTargetX = CAP_HIDDEN_X;
 
 const capSection = Array.from(document.querySelectorAll('main section'))
     .find((section) => section.querySelector('h1')?.textContent.trim() === 'Cap');
@@ -90,25 +104,10 @@ function updateCapTarget() {
     const rect = capSection.getBoundingClientRect();
     const viewportHeight = window.innerHeight;
 
-    const isVisible =
-        rect.top < viewportHeight * 0.75 &&
-        rect.bottom > viewportHeight * 0.25;
+    const isVisible = rect.top < viewportHeight * 0.75 && rect.bottom > viewportHeight * 0.25;
 
-    const forward = camera.getWorldDirection(new THREE.Vector3());
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-
-    capVisiblePosition
-        .copy(camera.position)
-        .addScaledVector(forward, CAP_DISTANCE)
-        .addScaledVector(right, CAP_RIGHT)
-        .addScaledVector(up, CAP_UP);
-
-    capHiddenPosition
-        .copy(capVisiblePosition)
-        .addScaledVector(right, -30);
-
-    capTargetPosition.copy(isVisible ? capVisiblePosition : capHiddenPosition);
+    capTargetX = isVisible ? CAP_X : CAP_HIDDEN_X;
+    welcomeTargetOpacity = isVisible ? 0 : 1;
 }
 
 loader.load('cap.glb', (gltf) => {
@@ -117,8 +116,9 @@ loader.load('cap.glb', (gltf) => {
     normalizeAndCenter(capModel, 10);
 
     capRig.add(capModel);
-    capRig.position.copy(capHiddenPosition);
-    scene.add(capRig);
+    capRig.position.set(CAP_HIDDEN_X, CAP_Y, -CAP_DISTANCE);
+
+    camera.add(capRig);
 
     updateCapTarget();
 }, undefined, (error) => {
@@ -142,7 +142,6 @@ function moveCamera() {
 }
 
 window.addEventListener('scroll', moveCamera);
-moveCamera();
 
 window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -154,17 +153,29 @@ window.addEventListener('resize', () => {
     updateCapTarget();
 });
 
+function updateWelcomeOpacity() {
+    welcomeOpacity += (welcomeTargetOpacity - welcomeOpacity) * 0.06;
+
+    welcomeMaterials.forEach((originalOpacity, material) => {
+        material.opacity = originalOpacity * welcomeOpacity;
+        material.depthWrite = welcomeOpacity > 0.98;
+    });
+}
+
 function animate() {
+    updateWelcomeOpacity();
+
     if (welcomeModel) {
         welcomeModel.rotation.y = Math.PI + performance.now() * 0.0003;
     }
 
     if (capModel) {
-        capRig.position.lerp(capTargetPosition, 0.08);
+        capRig.position.x += (capTargetX - capRig.position.x) * 0.08;
         capModel.rotation.y += 0.01;
     }
 
     renderer.render(scene, camera);
 }
 
+moveCamera();
 renderer.setAnimationLoop(animate);
